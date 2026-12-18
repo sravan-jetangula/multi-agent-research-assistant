@@ -122,7 +122,27 @@ if st.button("Run Research"):
             if kind == "AuthenticationError":
                 msg = "Groq rejected the API key. Update GROQ_API_KEY in Streamlit Cloud secrets."
             elif kind == "RateLimitError":
-                msg = "Groq rate limit or quota reached. Wait briefly or check your Groq usage limits."
+                # Preserve Groq's diagnostic message: it identifies whether the
+                # request, token-per-minute, or daily quota was exceeded.
+                details = str(exc).strip()
+                response = getattr(exc, "response", None)
+                headers = getattr(response, "headers", {}) or {}
+                retry_after = headers.get("retry-after") or headers.get("Retry-After")
+                reset_tokens = headers.get("x-ratelimit-reset-tokens")
+                reset_requests = headers.get("x-ratelimit-reset-requests")
+                hints = []
+                if retry_after:
+                    hints.append(f"Retry after: {retry_after} seconds.")
+                if reset_tokens:
+                    hints.append(f"Token limit reset: {reset_tokens}.")
+                if reset_requests:
+                    hints.append(f"Daily request quota reset: {reset_requests}.")
+                msg = "Groq rejected this request with HTTP 429. "
+                msg += details or "The account or model quota was exceeded."
+                if hints:
+                    msg += " " + " ".join(hints)
+                msg += " Check your Groq Console Limits and Usage pages.";
+
             elif kind == "APIConnectionError":
                 msg = "Could not connect to Groq. Check the network connection and retry."
             elif kind == "NotFoundError":
