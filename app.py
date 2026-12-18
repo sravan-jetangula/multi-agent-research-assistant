@@ -42,24 +42,57 @@ def clean_text(text: str) -> str:
     )
 
 def generate_response(user_query: str) -> str:
-    response = client.chat.completions.create(
-        model=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "You are a professional technology research analyst. "
-                    "Provide clear, structured, and detailed comparisons using headings, "
-                    "bullet points, pros/cons, and a concise final verdict. "
-                    "Avoid markdown tables."
-                ),
-            },
-            {"role": "user", "content": user_query},
-        ],
-        temperature=0.3,
-        max_completion_tokens=1800,
-    )
-    return response.choices[0].message.content
+    selected_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip()
+    if not selected_model:
+        selected_model = "openai/gpt-oss-20b"
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are a professional research analyst. Generate a complete, "
+                "useful report that directly answers the user's research question. "
+                "Use a clear title, executive summary, descriptive headings, "
+                "detailed analysis, relevant examples, advantages and limitations, "
+                "and a concise conclusion. Distinguish facts from estimates and "
+                "uncertainty. Never invent citations, sources, statistics, or facts. "
+                "Do not output unrelated greetings, fragments, or another topic. "
+                "Avoid markdown tables unless they materially improve clarity."
+            ),
+        },
+        {"role": "user", "content": user_query.strip()},
+    ]
+
+    try:
+        response = client.chat.completions.create(
+            model=selected_model,
+            messages=messages,
+            temperature=0.3,
+            max_completion_tokens=1800,
+        )
+    except Exception as exc:
+        # Recover if Streamlit Cloud still has the retired model ID in GROQ_MODEL.
+        if exc.__class__.__name__ != "NotFoundError" or selected_model == "openai/gpt-oss-20b":
+            raise
+        response = client.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            messages=messages,
+            temperature=0.3,
+            max_completion_tokens=1800,
+        )
+
+    choices = getattr(response, "choices", None) or []
+    if not choices:
+        raise RuntimeError("Groq returned no completion choices. Please retry.")
+    content = getattr(choices[0].message, "content", None)
+    if isinstance(content, list):
+        content = "\\n".join(
+            item.get("text", "") if isinstance(item, dict) else getattr(item, "text", "")
+            for item in content
+        )
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("Groq returned an empty response. Please retry your research question.")
+    return content.strip()
 
 def safe_pdf_write(pdf, text):
     for line in text.split("\n"):
@@ -128,3 +161,10 @@ if st.button("Run Research"):
                 file_name="research_report.pdf",
                 mime="application/pdf"
             )
+
+        st.download_button(
+            label="⬇️ Download Markdown Report",
+            data=result.encode("utf-8"),
+            file_name="research_report.md",
+            mime="text/markdown",
+        )
