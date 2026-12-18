@@ -335,11 +335,13 @@ def build_pptx(report, question):
 
     # Closing slide with conclusions/research note if present.
     closing = next((b for h, b in sections if "conclusion" in h.lower()), "")
+    if not closing and content_sections:
+        closing = content_sections[-1][1]
     slide = prs.slides.add_slide(blank)
     slide.background.fill.solid()
     slide.background.fill.fore_color.rgb = navy
     textbox(slide, 0.8, 0.8, 11.5, 0.7, "Conclusion & Takeaways", 27, RGBColor(255,255,255), True)
-    textbox(slide, 0.9, 1.8, 11.4, 4.5, closing[:1600] or "Review the key findings and implications presented in this report.", 18, RGBColor(235,242,248))
+    textbox(slide, 0.9, 1.8, 11.4, 4.5, closing[:1600], 18, RGBColor(235,242,248))
     add_footer(slide, slide_no)
     output = BytesIO()
     prs.save(output)
