@@ -86,7 +86,7 @@ def generate_response(user_query: str) -> str:
         raise RuntimeError("Groq returned no completion choices. Please retry.")
     content = getattr(choices[0].message, "content", None)
     if isinstance(content, list):
-        content = "\\n".join(
+        content = "\n".join(
             item.get("text", "") if isinstance(item, dict) else getattr(item, "text", "")
             for item in content
         )
