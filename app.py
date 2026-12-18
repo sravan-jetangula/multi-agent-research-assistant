@@ -10,10 +10,19 @@ st.set_page_config(
 )
 
 st.title("🤖 Multi-Agent Research Assistant")
-st.caption("Powered by Groq LLM (Fast • Reliable • No Rate Limits)")
+st.caption("Powered by Groq LLM")
 
 # ---------------- GROQ CLIENT ----------------
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+api_key = os.getenv("GROQ_API_KEY")
+if not api_key:
+    try:
+        api_key = st.secrets.get("GROQ_API_KEY")
+    except Exception:
+        api_key = None
+if not api_key:
+    st.error("Groq API key is missing. Add GROQ_API_KEY to Streamlit Cloud secrets.")
+    st.stop()
+client = Groq(api_key=api_key, timeout=60.0, max_retries=2)
 
 # ---------------- INPUT ----------------
 query = st.text_input(
@@ -34,7 +43,7 @@ def clean_text(text: str) -> str:
 
 def generate_response(user_query: str) -> str:
     response = client.chat.completions.create(
-        model="llama-3.1-8b-instant",  # ✅ CURRENT SUPPORTED MODEL
+        model=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
         messages=[
             {
                 "role": "system",
@@ -48,7 +57,7 @@ def generate_response(user_query: str) -> str:
             {"role": "user", "content": user_query},
         ],
         temperature=0.3,
-        max_tokens=1200,
+        max_completion_tokens=1800,
     )
     return response.choices[0].message.content
 
@@ -65,8 +74,25 @@ if st.button("Run Research"):
     if not query.strip():
         st.warning("Please enter a research question.")
     else:
-        with st.spinner("Analyzing with Groq LLM..."):
-            result = generate_response(query)
+        try:
+            with st.spinner("Researching and generating your report with Groq..."):
+                result = generate_response(query)
+            if not result or not result.strip():
+                raise RuntimeError("The model returned an empty response.")
+        except Exception as exc:
+            kind = exc.__class__.__name__
+            if kind == "AuthenticationError":
+                msg = "Groq rejected the API key. Update GROQ_API_KEY in Streamlit Cloud secrets."
+            elif kind == "RateLimitError":
+                msg = "Groq rate limit or quota reached. Wait briefly or check your Groq usage limits."
+            elif kind == "APIConnectionError":
+                msg = "Could not connect to Groq. Check the network connection and retry."
+            elif kind == "NotFoundError":
+                msg = "Groq could not find the configured model. Set GROQ_MODEL to openai/gpt-oss-20b."
+            else:
+                msg = f"Research generation failed ({kind}). Retry, and check Streamlit Cloud logs if it continues."
+            st.error(msg)
+            st.stop()
 
         st.success("Research Completed!")
 
@@ -88,7 +114,7 @@ if st.button("Run Research"):
         pdf.add_page()
         pdf.set_font("Arial", size=10)
 
-        cleaned_result = clean_text(result)
+        cleaned_result = clean_text(result).encode("latin-1", errors="replace").decode("latin-1")
         safe_pdf_write(pdf, cleaned_result)
 
         pdf_path = "reports/output.pdf"
